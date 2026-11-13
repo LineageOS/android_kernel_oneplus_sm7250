@@ -5618,11 +5618,24 @@ static int oplus_get_battery_cc(void)
 
 static int oplus_get_battery_fcc(void)
 {
-	int64_t batt_fcc = 0;
+	int64_t batt_fcc = 0, nom_cap_uah = 0;
 	int rc = 0;
+
 	rc = qg_get_learned_capacity(qpnp_gauge_ic, &batt_fcc);
 	if (rc < 0 || !batt_fcc) {
 		rc = qg_get_nominal_capacity((int *)&batt_fcc, 250, true);
+	}
+
+	if (qpnp_gauge_ic) {
+		rc = qg_get_nominal_capacity((int *)&nom_cap_uah, 250, true);
+		if (!rc && nom_cap_uah > 0 && batt_fcc == nom_cap_uah) {
+			int cycles = 0;
+			get_cycle_count(qpnp_gauge_ic->counter, &cycles);
+			if (cycles > 0) {
+				int wear_decipct = min_t(int, cycles * 25, 40000);
+				batt_fcc = (int64_t)nom_cap_uah * (100000 - wear_decipct) / 100000;
+			}
+		}
 	}
 
 	batt_fcc = batt_fcc / 1000;
@@ -5642,8 +5655,39 @@ static int oplus_get_battery_remain_capacity(void)
 
 static int oplus_get_battery_soh(void)
 {
-	int soh = 100;
-	return soh;
+	int64_t learned_cap_uah = 0, nom_cap_uah = 0;
+	int rc;
+
+	if (!qpnp_gauge_ic)
+		return 100;
+
+	rc = qg_get_learned_capacity(qpnp_gauge_ic, &learned_cap_uah);
+	if (rc < 0 || !learned_cap_uah) {
+		rc = qg_get_nominal_capacity((int *)&learned_cap_uah, 250, true);
+	}
+
+	rc = qg_get_nominal_capacity((int *)&nom_cap_uah, 250, true);
+	if (!rc && nom_cap_uah > 0) {
+		int soh;
+
+		if (learned_cap_uah == nom_cap_uah) {
+			int cycles = 0;
+			get_cycle_count(qpnp_gauge_ic->counter, &cycles);
+			if (cycles > 0) {
+				int wear_decipct = min_t(int, cycles * 25, 40000);
+				learned_cap_uah = (int64_t)nom_cap_uah * (100000 - wear_decipct) / 100000;
+			}
+		}
+
+		soh = div64_s64(learned_cap_uah * 100, nom_cap_uah);
+		if (soh > 100)
+			soh = 100;
+		else if (soh < 1)
+			soh = 1;
+		return soh;
+	}
+
+	return 100;
 }
 
 static void oplus_set_battery_full(bool full)
@@ -5866,6 +5910,27 @@ static int qpnp_qg_probe(struct platform_device *pdev)
 			pr_err("Error in restoring cycle_count, rc=%d\n", rc);
 			return rc;
 		}
+#ifdef OPLUS_FEATURE_CHG_BASIC
+		/* Seed realistic battery health */
+		if (!chip->dt.cl_disable && chip->cl) {
+			int cycles = 0;
+			int64_t learned_cap = 0;
+
+			get_cycle_count(chip->counter, &cycles);
+			qg_get_learned_capacity(chip, &learned_cap);
+
+			if (cycles > 0 && (learned_cap <= 0 || learned_cap == nom_cap_uah)) {
+				/* Degradation curve: ~0.025% per cycle (capped at 40% max wear) */
+				int wear_decipct = min_t(int, cycles * 25, 40000);
+				int64_t aged_cap = (int64_t)nom_cap_uah * (100000 - wear_decipct) / 100000;
+
+				pr_info("QG: Seeding initial capacity to %lld uAh based on %d cycles\n",
+					aged_cap, cycles);
+				chip->cl->learned_cap_uah = aged_cap;
+				qg_store_learned_capacity(chip, aged_cap);
+			}
+		}
+#endif
 		schedule_delayed_work(&chip->ttf->ttf_work, 10000);
 	}
 

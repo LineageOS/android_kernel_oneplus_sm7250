@@ -183,6 +183,9 @@
         qcom,hold-soc-while-full;
         qcom,linearize-soc;
         qcom,cl-feedback-on;
+        qcom,cl-wt-enable;
+        qcom,cl-min-delta-batt-soc = <10>;
+        qcom,cl-max-decrement = <100>;
         qcom,tcss-enable;
         qcom,tcss-entry-soc = <98>;
         qcom,fvss-enable;

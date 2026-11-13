@@ -12806,6 +12806,13 @@ static int smb5_batt_get_prop(struct power_supply *psy,
 #endif
 	case POWER_SUPPLY_PROP_CHARGE_DONE:
 		rc = smblib_get_prop_batt_charge_done(chg, val);
+#ifdef OPLUS_FEATURE_CHG_BASIC
+		if (g_oplus_chip && (g_oplus_chip->batt_full ||
+		    g_oplus_chip->prop_status == POWER_SUPPLY_STATUS_FULL)) {
+			val->intval = 1;
+			rc = 0;
+		}
+#endif
 		break;
 	case POWER_SUPPLY_PROP_PARALLEL_DISABLE:
 		val->intval = get_client_vote(chg->pl_disable_votable,
