@@ -12850,6 +12850,14 @@ static int smb5_batt_get_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_CYCLE_COUNT:
 		rc = smblib_get_prop_from_bms(chg,
 				POWER_SUPPLY_PROP_CYCLE_COUNT, val);
+#ifdef OPLUS_FEATURE_CHG_BASIC
+		if (!chg->bms_psy) {
+			if (g_oplus_chip && g_oplus_chip->batt_cc > 0)
+				val->intval = g_oplus_chip->batt_cc;
+			else
+				val->intval = 0;
+		}
+#endif
 		break;
 	case POWER_SUPPLY_PROP_RECHARGE_SOC:
 		val->intval = chg->auto_recharge_soc;
@@ -12861,6 +12869,14 @@ static int smb5_batt_get_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
 		rc = smblib_get_prop_from_bms(chg,
 				POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN, val);
+		if (!chg->bms_psy || val->intval <= 50) {
+			int dcap = oplus_gauge_get_design_capacity();
+
+			if (dcap > 0)
+				val->intval = dcap * 1000;
+			else if (g_oplus_chip && g_oplus_chip->batt_capacity_mah > 0)
+				val->intval = g_oplus_chip->batt_capacity_mah * 1000;
+		}
 		break;
 #endif
 	case POWER_SUPPLY_PROP_CHARGE_FULL:
